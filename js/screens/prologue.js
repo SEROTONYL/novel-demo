@@ -216,9 +216,20 @@ function landscape(t,age){
  const focus=scene===1?0:scene===2?.71*ramp(1.74,2.84,age)-.47*ramp(3.19,3.83,age)+.76*ramp(4.09,5.27,age):1;
  const breath=1+.003*d*sin(t*1.78),w=1730,h=1202*breath,gy=1592-h;
  const character=(img,a)=>overlay(img,a,40,gy,w,h);
+ // Tint only the silhouette; keep the river and mist running.
+ if(page && !tex.silhouette){
+  const mask=document.createElement('canvas');mask.width=1180;mask.height=820;
+  const brush=mask.getContext('2d');brush.drawImage(tex.girl,0,0,1180,820);
+  brush.globalCompositeOperation='source-in';brush.fillStyle='#211c34';brush.fillRect(0,0,1180,820);
+  tex.silhouette=mask;
+ }
  // Replace a plate rather than stacking three opaque silhouettes.
  if(focus<.45){character(tex.lost,1-focus/.45);character(tex.girlSoft,focus/.45)}
  else {character(tex.girlSoft,(1-focus)/.55);character(tex.girl,(focus-.45)/.55)}
+ if(page){
+  const mix=reduced.matches?1:ramp(0,.72,age-lineStart);
+  character(tex.silhouette,.24*(page===1?mix:1-mix));
+ }
  ctx.globalAlpha=1;ctx.globalCompositeOperation='screen';
  glow(1072,685,360,'255,203,136',.21);glow(582+sin(t*.19)*131,1250,625,'255,231,211',.15,105);
  overlay(tex.mist,.32+.1*sin(t*.27),-200+121*sin(t*.13),340,2730,1350);
@@ -238,7 +249,7 @@ function viewfinder(age,f,down){
  ctx.shadowColor='#161c26aa';ctx.shadowBlur=3;ctx.fillStyle=white;ctx.strokeStyle=white;ctx.lineWidth=3;
  function text(s,x,y,size=25){ctx.font=`500 ${size}px monospace`;ctx.fillText(s,x,y)}
  text('M',83,103,34);text('RAW',145,101);text('3:2',232,101);text('AF-S',88,798);text('1/250',460,880);text('F2.8',685,880);text('±0.0',890,880);text('ISO  100',1100,880);
- ctx.strokeRect(1450,81,48,21);ctx.fillRect(1499,87,5,9);for(let i=0;i<3;i++)ctx.fillRect(1455+i*10,86,8,11);
+ ctx.strokeRect(1370,81,48,21);ctx.fillRect(1419,87,5,9);for(let i=0;i<3;i++)ctx.fillRect(1375+i*10,86,8,11);
  const fix=f>.986;ctx.strokeStyle=fix?'#aaf385':white;ctx.lineWidth=3.5;
  const cx=735,cy=322,r=133-48*f;
  for(let k of [-1,1])for(let l of [-1,1]){ctx.beginPath();ctx.moveTo(cx+k*(r-31),cy+l*r);ctx.lineTo(cx+k*r,cy+l*r);ctx.lineTo(cx+k*r,cy+l*(r-31));ctx.stroke()}
@@ -297,32 +308,47 @@ function soundState(){
  sound.setAttribute('aria-pressed',String(enabled));
  sound.title=enabled?'Выключить звук':'Включить звук';sound.setAttribute('aria-label',sound.title);
 }
+const line=$('line'),article=line.querySelector('article'),speaker=line.querySelector('header span');
+const dialogue=[
+ ['Подруга',article.textContent],
+ ['Героиня','Да тихо ты! Такая загадочная атмосфера выходит, золотой час! Еще какие-то 30 минут и вся магия фотографии исчезнет, встань назад!'],
+ ['Подруга','Тоже мне, магия, у этой магии синие губы и онемевшие пальцы ног! Но, признаю, мистическая атмосфера здесь и правда есть - туман невероятен. Щелкай уже! Куда мне смотреть?']
+];
+const front=document.createTextNode(''),rest=document.createElement('span');
+rest.style.visibility='hidden';article.replaceChildren(front,rest);
+let page=0,copy='',visible=-1,skipped=false,times=[],finish=0,lineStart=0;
+function beginLine(index){
+ page=index;lineStart=sec()-turn;skipped=false;visible=-1;
+ speaker.textContent=dialogue[index][0];copy=dialogue[index][1];
+ article.setAttribute('aria-label',copy);
+ let delay=index ? .62 : 1.6;
+ times=Array.from(copy,ch=>{
+  const at=delay;
+  delay+=',!?'.includes(ch) ? .32 : ch===' ' ? .022 : .052;
+  return at;
+ });
+ finish=delay+.28;
+}
+beginLine(0);
 function renderLine(now){
- if(scene===2)return;
- const elapsed=now-turn;
-
- const t=reduced.matches?30:elapsed-5.9;
+ const t=reduced.matches?30:now-turn-(page?lineStart:5.9);
  if(t<0)return;
  line.hidden=false;
  const time=skipped?Math.max(t,finish+.5):t;
  const v=(key,n)=>line.style.setProperty('--'+key,n);
- v('mist',ramp(0,1.42,time));v('name',ramp(.42,1.52,time));v('stroke',ramp(.65,1.93,time));
+ v('mist',page?1:ramp(0,1.42,time));
+ v('name',page?ramp(0,.5,time):ramp(.42,1.52,time));
+ v('stroke',page?ramp(.1,.76,time):ramp(.65,1.93,time));
  const count=times.filter(a=>a<=time).length;
  if(count!==visible){
   front.data=copy.slice(0,count);rest.textContent=copy.slice(count);visible=count;
  }
- const done=time>=finish;
+ const done=time>=finish,last=page===dialogue.length-1;
  v('arrow',ramp(finish,finish+.47,time));v('bob',(reduced.matches?0:.19*sin((t-finish)*2.65))+'cqw');
  stage.dataset.phase=done?'complete':count?'typing':'intro';
- replay.hidden=!done;
- advance.setAttribute('aria-label',done?'Вернуться в меню':'Показать реплику целиком');
+ replay.hidden=!last||!done;
+ advance.setAttribute('aria-label',done?(last?'Вернуться в меню':'Следующая реплика'):'Показать реплику целиком');
 }
-const line=$('line'),article=line.querySelector('article'),copy=article.textContent;
-const front=document.createTextNode(''),rest=document.createElement('span');rest.style.visibility='hidden';
-article.setAttribute('aria-label',copy);article.replaceChildren(front,rest);
-let skipped=false,visible=-1,delay=1.6;
-const times=Array.from(copy,ch=>{const at=delay;delay+=ch===','?.32:ch===' '?.022:.052;return at});
-const finish=delay+.28;
 function draw(now){
  const age=reduced.matches?12:now-turn,t=reduced.matches?8:now-entry;
  if(step<4)roomFrame(now);
@@ -337,8 +363,10 @@ function draw(now){
 function next(){
  if(advance.disabled||closed)return;
  if(step===8){
-  if(stage.dataset.phase==='complete')go('splash');
-  else {skipped=true;draw(sec())}
+  if(stage.dataset.phase!=='complete')skipped=true;
+  else if(page+1<dialogue.length)beginLine(page+1);
+  else {go('splash');return}
+  draw(sec());
   return;
  }
  const now=sec();turn=now;step++;stage.dataset.shot=order[step];

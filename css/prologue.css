@@ -43,5 +43,5 @@
 #line article{text-align:center;white-space:normal}
 #stage[data-shot=friend] #advance svg{display:none}
 #stage #replay{animation:none}
-#stage[data-shot=finder] #sound{background:#12101799;border-radius:50%;right:7.8cqw;top:6.7cqw}
+
 #stage[data-shot=friend] #sound,#stage[data-shot=friend] #replay{color:#fff3dc}

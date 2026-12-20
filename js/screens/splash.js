@@ -1,5 +1,5 @@
 // Главное меню: портрет, руки на отдельных слоях, кнопки.
-import { prepare, unlock, toggle, soundLabel } from './prologue.js?v=mist2';
+import { prepare, unlock, toggle, soundLabel } from './prologue.js?v=river3';
 const Z = { behind: 1, front: 10 };
 
 function rotateHint(root) {
