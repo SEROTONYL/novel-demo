@@ -1,7 +1,8 @@
 import { consentValid, resetConsent } from './storage.js';
 import { createScreens } from './screens.js';
 import * as disclaimer from './screens/disclaimer.js';
-import * as splash from './screens/splash.js';
+import * as splash from './screens/splash.js?v=prologue1';
+import * as prologue from './screens/prologue.js?v=1';
 
 async function loadJson(path) {
   const res = await fetch(path);
@@ -25,7 +26,7 @@ try {
   const screens = createScreens({
     root: document.getElementById('app'),
     fadeEl: document.getElementById('fade'),
-    screens: { disclaimer, splash },
+    screens: { disclaimer, splash, prologue },
     ctx: { config, ui },
   });
 

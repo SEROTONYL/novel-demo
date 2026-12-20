@@ -1,5 +1,5 @@
 // Главное меню: портрет, руки на отдельных слоях, кнопки.
-// Кнопки «Играть / Сохранения / Настройки» пока без действия.
+import { prepare, unlock, toggle, soundLabel } from './prologue.js?v=1';
 const Z = { behind: 1, front: 10 };
 
 function rotateHint(root) {
@@ -122,6 +122,7 @@ export function mount(root, { config, go }) {
         </div>
         <div class="mn-hands"></div>
         <button class="mn-back" type="button">← К дисклеймеру</button>
+        <button class="mn-audio" type="button">${soundLabel()}</button>
         <div class="mn-ui">
           <h1 class="mn-title" data-text="Out of&#10;the Feed">Out of<span>the Feed</span></h1>
           <div class="mn-menu">
@@ -147,6 +148,22 @@ export function mount(root, { config, go }) {
   const revealFallback = setTimeout(reveal, 5000);
 
   let alive = true;
+  const audio = root.querySelector('.mn-audio');
+  const play = root.querySelector('.mn-btn');
+  audio.onclick = () => { toggle(); audio.textContent = soundLabel(); };
+  prepare().catch(() => {});
+  play.onclick = async () => {
+    unlock();
+    play.disabled = true;
+    play.textContent = 'Загрузка…';
+    try {
+      await prepare();
+      if (alive) go('prologue');
+    } catch {
+      play.disabled = false;
+      play.textContent = 'Повторить';
+    }
+  };
   fetch('data/menu-scene.json', { cache: 'no-cache' })
     .then((r) => r.json())
     .then((cfg) => {

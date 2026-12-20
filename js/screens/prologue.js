@@ -1,0 +1,350 @@
+// Decode pictures once; start Web Audio only from a user gesture.
+const tex = {}, buffers = {};
+let loading, context, master, enabled = false;
+export const soundLabel = () => enabled ? 'Звук: вкл.' : 'Звук: выкл.';
+export function unlock() {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) return;
+  if (!context) {
+    context = new Audio();
+    master = context.createGain();
+    master.connect(context.destination);
+  }
+  master.gain.value = +enabled;
+  context.resume().catch(() => {});
+}
+export function toggle() {
+  enabled = !enabled;
+  unlock();
+}
+export function prepare() {
+  if (loading) return loading;
+  const images = 'bank bankSoft bough bough2 dim dots girl girlSoft grove haze lost mist nearTime rays room softRoom softTime time'.split(' ').map(async name => {
+    const img = new Image();
+    img.src = `assets/prologue/${name}.webp`;
+    await img.decode();
+    tex[name] = img;
+  });
+  const audio = 'street pack zip leave garden taps motor'.split(' ').map(async name => {
+    const response = await fetch(`assets/prologue/${name}.mp3`);
+    if (!response.ok) throw Error(name);
+    buffers[name] = await response.arrayBuffer();
+  });
+  loading = Promise.all([...images, ...audio, document.fonts.load('italic 500 20px Lora','Раньше')])
+    .catch(error => { loading = null; throw error; });
+  return loading;
+}
+export function mount(root, {go}) {
+  root.innerHTML = `<div class="prologue"><main id="stage" data-shot="room">
+    <canvas id="view" aria-hidden="true"></canvas><div class="shade"></div>
+    <p id="memory" aria-live="polite" hidden><span>Раньше мне казалось,</span> <span>что счастье — это просто</span> <span>жить одним днём.</span></p>
+  <button type="button" id="advance" aria-label="Дальше" hidden><svg viewBox="0 0 32 30" aria-hidden="true"><path fill="currentColor" d="m4 5 11 8-11 8 4-8zM15 5l11 8-11 8 4-8z"/></svg></button>
+  <button id="sound" type="button" aria-pressed="false" aria-label="Включить звук" title="Включить звук (M)"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 11h4l6-5v16l-6-5H4z"/><path class="on" d="M18 10.5q3 3.5 0 7M21 7q6.4 7 0 14"/><path class="off" d="m18.5 11 6 6m0-6-6 6"/></svg><span>Без звука</span></button>
+  <button id="replay" type="button" aria-label="В меню" title="В меню (R)" hidden><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M6 12a8.6 8.6 0 1 1 1.4 7.7M5 5.5V12h6.5"/></svg></button>
+  </main></div>`;
+const $=id=>root.querySelector('#'+id),stage=$('stage');
+const advance=$('advance'),replay=$('replay'),sound=$('sound'),memory=$('memory');
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const film=$('view'), ctx=film.getContext('2d',{alpha:false});
+const clamp=(t,lo=0,hi=1)=>Math.max(lo,Math.min(hi,t));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const ease=t=>t*t*t*(10+t*(6*t-15));
+const ramp=(a,b,t)=>ease(clamp((t-a)/(b-a)));
+const smooth=t=>t*t*(3-2*t);
+const shots=['menu','room','desk','clock','memory'];
+// All camera poses are (centre x, centre y, field width) on IMG_7220.
+const lens=[[1020,742,1980],[1174,859,2306],[1619,1288,1180],[1755,610,270],[821,611,1580]];
+const duration=[0,5,4,3.5,4];
+let ready=true,current=1,startedAt=0,playedAt=0,origin=lens[0],pullFrom=0;
+let pausedAt=0,previousFrame=-1;
+const sec=()=>performance.now()*.001;
+const progress=t=>reduced.matches?1:clamp((t-startedAt)/duration[current]);
+// A moving eye can change destination in flight. Start with the visible pose,
+// including the current focus amount, never the end keyframe of the last shot.
+function pose(t){
+  if(!current)return lens[0];
+  const u=progress(t),s=ease(u),goal=lens[current];
+  const w=origin[2]*Math.pow(goal[2]/origin[2],s);
+  let x=lerp(origin[0],goal[0],s), y=lerp(origin[1],goal[1],s);
+  if(current===3){
+    // Tilt towards the shelf just before moving in. The centre of the dial
+    // follows a slow arc in screen space, independent of the amount of zoom.
+    const aim=smooth(1-Math.pow(1-u,1.37));
+    x=1755+lerp((origin[0]-1755)/origin[2],0,aim)*w;
+    y=604+lerp((origin[1]-604)/origin[2],6/goal[2],aim)*w;
+  }else if(current===4 && goal[2]-origin[2]>80){
+    // Smoothly open the frame around the shelf, then let the window lead.
+    const out=(w-origin[2])/(goal[2]-origin[2]);
+    x=lerp(origin[0],goal[0],out*.8+s*s*.2);
+    y+=w*.038*Math.sin(Math.PI*s);
+  }else if(current===2){
+    y+=.041*w*Math.sin(Math.PI*s);
+  }
+  return [clamp(x,w/2+3,2357-w/2),clamp(y,w*9/32+3,1637-w*9/32),w];
+}
+function rack(t){
+  if(reduced.matches)return 0;
+  const age=t-startedAt;
+  if(current===3)return lerp(pullFrom,1,ramp(.48,1.88,age))*(1-ramp(2.07,3.39,age));
+  if(current===4)return lerp(pullFrom,.68,ramp(.03,.94,age))*(1-ramp(1.13,2.77,age));
+  return 0;
+}
+function resize(){
+  const width=Math.min(1920,Math.max(16,Math.round(stage.getBoundingClientRect().width*devicePixelRatio)));
+  film.width=width;film.height=Math.round(width*9/16);
+
+}
+
+function overlay(im,a,x=0,y=0,w=2360,h=1640){
+  if(a<.001)return;
+  ctx.globalAlpha=clamp(a);ctx.drawImage(im,x,y,w,h);
+}
+// Register the two paintings by the clock face, not the canvas edges.
+const scale=4.55, left=1755-1157/scale,topEdge=604-470/scale;
+function shelf(w,focus,t){
+  const amount=1-ramp(610,1130,w);
+  if(amount<.001)return;
+  const detail=(im,a)=>overlay(im,a*amount,left,topEdge,2360/scale,1640/scale);
+  const blurred=ramp(.21,.98,focus),sharp=1-ramp(.01,.48,focus);
+  if(blurred>.001)detail(tex.softTime,1);
+  if(blurred<.999 && sharp<.999)detail(tex.nearTime,1-blurred);
+  detail(tex.time,sharp);
+  const blink=reduced.matches?1:.06+.94*(1-ramp(.46,.51,t%1)+ramp(.95,1,t%1));
+  overlay(tex.dots,amount*sharp*blink,left+1143/scale,topEdge+404/scale,29/scale,128/scale);
+}
+// World-space motes at different distances. Defocused foreground particles
+// use a feathered sprite rather than drawing a solid dot over the lens.
+let seed=7041;
+const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+const mote=document.createElement('canvas');mote.width=mote.height=40;
+const brush=mote.getContext('2d');const grad=brush.createRadialGradient(20,20,0,20,20,20);
+for(const [r,a] of [[0,1],[.21,.88],[.46,.38],[.68,.105],[1,0]])grad.addColorStop(r,`rgba(255,244,197,${a})`);
+brush.fillStyle=grad;brush.fillRect(0,0,40,40);
+const dust=Array.from({length:244},()=>({x:rnd()*2360,y:rnd()*1640,d:rnd(),phase:6.283*rnd(),rate:rnd(),power:rnd()}));
+function motes(t,cx,cy,w,f,light){
+  const close=1-ramp(300,1180,w);
+  for(const p of dust){
+    const x=(p.x+12*Math.sin(.165*t+p.phase)+t*(.9+3.1*p.rate)+2360)%2360;
+    const y=((p.y+8*Math.cos(.26*t+p.phase)-t*(1.9+3.5*p.rate))%1640+1640)%1640;
+    const dx=(x-cx)*(1+.12*p.d),dy=(y-cy)*(1+.12*p.d);
+    if(Math.abs(dx)>.55*w||Math.abs(dy)>.31*w)continue;
+    const path=y-.49*x;
+    const beam=Math.exp(-(((path-274)/322)**2))*(.53+.47*Math.sin(.013*path+.18*t)**2);
+    const glint=(.63+.37*Math.sin(t*(.36+.44*p.rate)+p.phase));
+    const alpha=(.11+.88*beam)*(.26+.82*p.power)*glint*(1-f*.58)*(1-close*.7);
+    const r=(2.1+2.7*p.d+9*p.d**9+4*f)*Math.sqrt(w/2000);
+    overlay(mote,alpha*light*(p.d>.88?.49:1),cx+dx-r,cy+dy-r,2*r,2*r);
+  }
+}
+function roomFrame(now){
+  const age=now-startedAt, t=reduced.matches?8:now-playedAt;
+  const [baseX,baseY,span]=pose(now),f=rack(now);
+  // The same continuing, very small drift passes through all four poses.
+  const drift=reduced.matches?0:1;
+  const w=span*(1+drift*(.0038*Math.sin(.29*t)-.0022*Math.cos(.153*t)));
+  const x=baseX+w*drift*(.0028*Math.sin(.33*t)+.0015*Math.sin(.193*t));
+  const y=baseY+w*drift*(.0018*Math.cos(.285*t)+.0007*Math.sin(.627*t));
+  const z=film.width/w;
+  ctx.setTransform(z,0,0,z,film.width*.5-z*x,film.height*.5-z*y);
+  const adapt=ramp(1.12,5,t), sunlight=ramp(.42,2.33,t)*(1-ramp(2.36,5,t));
+  // Near the dial only the detailed plate fills the frame. Elsewhere use
+  // the painted opening and prepared focus levels, no live full-page blur.
+  ctx.globalCompositeOperation='source-over';
+  const soft=ramp(.01,.92,f);
+  overlay(tex.room,1);
+  overlay(tex.softRoom,soft);
+  overlay(tex.dim,1-adapt);
+  shelf(w,f,t);
+  if(w>360){
+    const air=ramp(360,980,w);
+    ctx.globalCompositeOperation='multiply';
+    overlay(tex.bough,.144*air, -110+40*Math.sin(.23*t),-140+16*Math.cos(.37*t),2590,1880);
+    overlay(tex.bough2,.143*air,-95+26*Math.cos(.32*t),-70+13*Math.sin(.43*t),2570,1830);
+    ctx.globalCompositeOperation='screen';
+    overlay(tex.rays,air*(.11+.38*sunlight+.038*Math.cos(t*.56)+.03*Math.sin(t*.288)));
+  }
+  ctx.globalCompositeOperation='lighter';
+  if(!reduced.matches)motes(t,x,y,w,f,1.25+.8*sunlight);
+  ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
+}
+const sin=Math.sin,cos=Math.cos;
+function glow(x,y,r,rgb,a,ry=r){
+ ctx.save();ctx.translate(x,y);ctx.scale(r,ry);let g=ctx.createRadialGradient(0,0,0,0,0,1);
+ g.addColorStop(0,`rgba(${rgb},${a})`);g.addColorStop(.4,`rgba(${rgb},${a*.43})`);g.addColorStop(1,`rgba(${rgb},0)`);ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
+}
+function park(t,u,soft,pan=0){
+ const d=reduced.matches?0:1,w=2270*Math.pow(925/2270,u)*(1+.002*d*sin(t*.4));
+ const x=w/2+lerp(36,238,u)+pan*1050+d*4*sin(.32*t), y=lerp(815,962,u)+42*sin(u*Math.PI)+d*3*cos(.33*t),z=film.width/w;
+ ctx.setTransform(z,0,0,z,film.width*.5-z*x,film.height*.5-z*y);
+ overlay(tex.grove,1);overlay(tex.haze,soft);ctx.globalAlpha=1;
+ ctx.globalCompositeOperation='screen';
+ glow(516,420,920,'255,212,139',.41+.04*sin(.54*t));
+ glow(846+90*sin(t*.24),816,790,'255,223,171',.14,146);
+ glow(1570,1190,510,'255,218,141',.17+.05*cos(t*.62),230);
+ // Soft shafts from gaps in the canopy. Feather across and along the beam.
+ for(let i=0;i<5;i++){
+  ctx.save();ctx.translate([77,246,287,535,573][i]+12*sin(t*.25+i),240);ctx.rotate(-.56-.033*i+.009*sin(t*.37+i));
+  glow(0,400,[94,43,123,33,68][i],'255,229,162',.12+.05*sin(.52*t+i),840);ctx.restore();
+ }
+ for(let i=1;i<72;i++){
+  const a=sin(i*355.3+t*.59),mx=171+((i*149)%1150)+37*sin(i+.16*t),my=375+(i*157)%650+30*cos(.24*t+i*14);
+  if(a>.08)glow(mx,my,2+i%4,'255,244,197',.77*a*a);
+ }
+ for(const [a,b] of [[552,1218],[780,1161],[463,1136],[1005,1137],[887,1040],[481,895],[1362,1299],[1106,1228],[711,1310],[374,1040]]){
+  let intensity=Math.max(0,cos(a+t*.96))**8;
+  glow(a,b,13,'255,239,177',intensity*.65,8);glow(a,b,4,'255,255,242',intensity,3);
+ }
+ ctx.globalCompositeOperation='source-over';
+}
+const W=1600,H=900;
+function screen(){ctx.setTransform(film.width/W,0,0,film.height/H,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over'}
+function landscape(t,age){
+ const d=reduced.matches?0:1, pan=scene===1?ramp(1.35,7.6,age):1;
+ const lift=scene===1?0:scene===2?ramp(0,2.25,age):1;
+ const down=scene===3?ramp(.15,4.7,age):0, finder=lift*(1-down);
+ const span=lerp(1900,1730,pan)-615*finder+276*down;
+ const x=lerp(970,1280,pan)-581*finder-246*down+d*(4*sin(t*.71)+finder*3*sin(t*1.6));
+ const y=lerp(806,829,pan)-19*finder+244*down+d*3*cos(t*.62)+39*sin(down*pi);
+ const z=film.width/span;ctx.setTransform(z,0,0,z,film.width/2-z*x,film.height/2-z*y);
+ overlay(tex.bank,1);overlay(tex.bankSoft,.18+.66*finder+.23*(1-pan));ctx.globalAlpha=1;
+ ctx.globalCompositeOperation='screen';glow(1030,590,466,'255,199,124',.48+.034*cos(t*.52));glow(1030,590,131,'255,248,184',.52);
+ for(let i=0;i<32;i++){
+  const a=sin(i*11+t*.86);if(a>0)glow(170+i*29,1055+i*133%418,15+(i%5)*8,'255,223,174',.38*a*a,2.9);
+ }
+ ctx.globalCompositeOperation='source-over';
+ const focus=scene===1?0:scene===2?.71*ramp(1.74,2.84,age)-.47*ramp(3.19,3.83,age)+.76*ramp(4.09,5.27,age):1;
+ const breath=1+.003*d*sin(t*1.78),w=1730,h=1202*breath,gy=1592-h;
+ const character=(img,a)=>overlay(img,a,40,gy,w,h);
+ // Replace a plate rather than stacking three opaque silhouettes.
+ if(focus<.45){character(tex.lost,1-focus/.45);character(tex.girlSoft,focus/.45)}
+ else {character(tex.girlSoft,(1-focus)/.55);character(tex.girl,(focus-.45)/.55)}
+ ctx.globalAlpha=1;ctx.globalCompositeOperation='screen';
+ glow(1072,685,360,'255,203,136',.21);glow(582+sin(t*.19)*131,1250,625,'255,231,211',.15,105);
+ overlay(tex.mist,.32+.1*sin(t*.27),-200+121*sin(t*.13),340,2730,1350);
+ overlay(tex.mist,.17,-225-108*sin(t*.21),454,2900,1120);
+ screen();if(scene>1)viewfinder(age,focus,down);
+}
+const pi=Math.PI;
+function viewfinder(age,f,down){
+ const up=scene===2?ramp(0,1.98,age):1,leave=scene===3?ramp(.21,3.45,age):0;
+ let v=1-up+leave;if(v>=1)return;
+ ctx.save();ctx.translate(800,450+1080*v);ctx.rotate(-.07*v);ctx.translate(-800,-450);
+ const edge=ctx.createRadialGradient(800,400,230,800,400,870);edge.addColorStop(0,'#25212800');edge.addColorStop(.7,'#221b2312');edge.addColorStop(1,'#0e11194d');ctx.fillStyle=edge;ctx.fillRect(0,0,W,H);
+ ctx.fillStyle='#141419';ctx.beginPath();ctx.rect(-150,-36,1900,1000);ctx.roundRect(45,42,1510,794,38);ctx.fill('evenodd');
+ ctx.fillStyle='#ffffff0a';for(let i=44;i<834;i+=4)ctx.fillRect(48,i,1504,1);
+ ctx.globalAlpha=ramp(.55,1.93,up*1.98)*(1-ramp(0,.68,leave));
+ const white='#fbfaf1';ctx.strokeStyle='#fffaed52';ctx.lineWidth=1.5;ctx.beginPath();for(let x of [548,1052]){ctx.moveTo(x,43);ctx.lineTo(x,834)}for(let y of [307,571]){ctx.moveTo(46,y);ctx.lineTo(1554,y)}ctx.stroke();
+ ctx.shadowColor='#161c26aa';ctx.shadowBlur=3;ctx.fillStyle=white;ctx.strokeStyle=white;ctx.lineWidth=3;
+ function text(s,x,y,size=25){ctx.font=`500 ${size}px monospace`;ctx.fillText(s,x,y)}
+ text('M',83,103,34);text('RAW',145,101);text('3:2',232,101);text('AF-S',88,798);text('1/250',460,880);text('F2.8',685,880);text('±0.0',890,880);text('ISO  100',1100,880);
+ ctx.strokeRect(1450,81,48,21);ctx.fillRect(1499,87,5,9);for(let i=0;i<3;i++)ctx.fillRect(1455+i*10,86,8,11);
+ const fix=f>.986;ctx.strokeStyle=fix?'#aaf385':white;ctx.lineWidth=3.5;
+ const cx=735,cy=322,r=133-48*f;
+ for(let k of [-1,1])for(let l of [-1,1]){ctx.beginPath();ctx.moveTo(cx+k*(r-31),cy+l*r);ctx.lineTo(cx+k*r,cy+l*r);ctx.lineTo(cx+k*r,cy+l*(r-31));ctx.stroke()}
+ if(fix){ctx.fillStyle=ctx.strokeStyle;ctx.beginPath();ctx.arc(198,789,8,0,2*pi);ctx.fill()}
+ ctx.restore();
+}
+function riverFrame(now){
+ const age=reduced.matches?12:now-turn,t=reduced.matches?8:now-entry;
+ const move=scene===0?0:scene===1?ramp(1.35,7.6,age):1;
+ if(move<.5)park(t,1,.62*ramp(.11,.5,move),move);else landscape(t,age);
+ screen();
+ if(move>0&&move<1){
+  // Pan behind a close, out-of-focus trunk, masking the join between paintings.
+  const x=800+(0.5-move)*6600;
+  const g=ctx.createLinearGradient(x-1570,200,x+1570,460);
+  for(const [a,c] of [[0,'#33243d00'],[.11,'#372440a1'],[.18,'#2c233aff'],[.4,'#211d31ff'],[.69,'#34253aff'],[.82,'#452e40ff'],[.94,'#82605552'],[1,'#82605500']])g.addColorStop(a,c);
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ }
+
+ ambienceVolume=.28-.17*ramp(0,.6,age)*(scene===1?1-move:0)-.12*move;
+}
+function gardenFrame(now,scene,age,t){
+ const fade=scene===0?0:scene===2?1:ramp(1.13,3.8,age);
+ const veil=scene===1?.93*ramp(.36,2.52,age)*(1-ramp(2.52,5.98,age)):0;
+ if(fade<1)roomFrame(now);
+ if(fade>0){
+  if(fade<1){ctx.save();ctx.resetTransform();snapshot.width=film.width;snapshot.height=film.height;snapshot.getContext('2d').drawImage(film,0,0);ctx.restore()}
+  park(t,scene===2?smooth(clamp(age/6.6)):0,scene===1?1-ramp(2,5.48,age):0);
+  ctx.resetTransform();if(fade<1){ctx.globalAlpha=1-fade;ctx.drawImage(snapshot,0,0);ctx.globalAlpha=1}
+ }
+ ctx.resetTransform();ctx.fillStyle=`rgba(255,239,207,${veil})`;ctx.fillRect(0,0,film.width,film.height);
+ memory.style.opacity=scene?1-ramp(0,1.3,age):1;
+}
+const snapshot=document.createElement('canvas');
+const order=['room','desk','clock','memory','park','bench','river','finder','friend'];
+const lengths=[5,4,3.5,6.45,6,6.6,7.6,6.45,5.9];
+const hints=['Рассмотреть стол','Взглянуть на часы','Выйти из дома','Перейти в парк','Приблизиться к скамейке','Повернуться к реке','Посмотреть в видоискатель','Опустить фотоаппарат'];
+let step=0,scene=0,turn=sec(),entry=turn,ambienceVolume=.28,raf=0,closed=false;
+playedAt=startedAt=turn;
+const sources=new Set(), decoded={};
+const levels={};
+for(const [name,bytes] of Object.entries(buffers)){
+ if(context)decoded[name]=context.decodeAudioData(bytes.slice(0)).catch(()=>null);
+}
+async function playClip(name,delay=0,loop=false){
+ const index=step,buffer=await decoded[name];
+ if(!buffer||closed||(!loop&&index!==step))return;
+ const node=context.createBufferSource(), gain=context.createGain();
+ node.buffer=buffer;node.loop=loop;node.connect(gain);gain.connect(master);
+ levels[name]=gain.gain;gain.gain.value=loop?0:1;
+ sources.add(node);node.onended=()=>{sources.delete(node);node.disconnect();gain.disconnect()};
+ node.start(context.currentTime+delay);
+}
+function volume(name,v){if(levels[name])levels[name].setTargetAtTime(v,context.currentTime,.033)}
+function soundState(){
+ sound.setAttribute('aria-pressed',String(enabled));
+ sound.title=enabled?'Выключить звук':'Включить звук';sound.setAttribute('aria-label',sound.title);
+}
+function draw(now){
+ const age=reduced.matches?12:now-turn,t=reduced.matches?8:now-entry;
+ if(step<4)roomFrame(now);
+ else if(step<6)gardenFrame(now,step-3,age,t);
+ else riverFrame(now);
+ const outside=step<4?0:step===4?ramp(0,4,age):1;
+ volume('street',(1-outside)*(.35+.65*ramp(0,2.2,now-playedAt))*(1-.33*(1-ramp(300,820,pose(now)[2]))));
+ volume('garden',outside*(step===4?.59:step===5?.59-.31*ramp(1,6.6,age):ambienceVolume));
+ const end=lengths[step];advance.disabled=age<end;advance.style.opacity=ramp(end-.35,end+.45,age);
+ if(step===8&&age>=end)replay.hidden=false;
+}
+function next(){
+ if(advance.disabled||step===8||closed)return;
+ const now=sec();turn=now;step++;stage.dataset.shot=order[step];
+ if(step<4){origin=pose(now);pullFrom=rack(now);current++;startedAt=now;memory.hidden=step!==3}
+ if(step===4){entry=now;stage.classList.add('outdoors');playClip('garden',0,true)}
+ if(step===5)memory.hidden=true;
+ if(step>=6)scene=step-5;
+ const cue=[null,'pack','zip','leave',null,null,'taps','motor'][step];
+ if(cue)playClip(cue,reduced.matches?0:([0,.68,3.04,.42][step]||0));
+ advance.hidden=step===8;advance.setAttribute('aria-label',hints[step]||'Конец демо');draw(now);
+}
+function frame(stamp){
+ if(closed)return;
+ raf=requestAnimationFrame(frame);
+ if(pausedAt||document.hidden||(!advance.disabled&&stamp-previousFrame<31))return;
+ previousFrame=stamp;draw(sec());
+}
+function visibility(){
+ if(document.hidden){pausedAt=sec();context?.suspend()}
+ else if(pausedAt){const dt=sec()-pausedAt;turn+=dt;entry+=dt;startedAt+=dt;playedAt+=dt;pausedAt=0;context?.resume()}
+}
+function key(e){
+ if(e.altKey||e.metaKey||e.ctrlKey||e.repeat)return;
+ if(e.code==='KeyM')sound.click();
+ if(['KeyR','Escape'].includes(e.code))go('splash');
+ if(['Space','Enter','ArrowRight'].includes(e.code)){
+  if(e.code!=='ArrowRight'&&[sound,replay].includes(e.target)&&e.target.matches(':focus-visible'))return;
+  e.preventDefault();next();
+ }
+}
+const observer=new ResizeObserver(()=>{resize();draw(pausedAt||sec())});observer.observe(stage);
+advance.hidden=false;advance.setAttribute('aria-label',hints[0]);advance.onclick=next;
+sound.onclick=()=>{toggle();soundState()};replay.onclick=()=>go('splash');soundState();
+document.addEventListener('keydown',key);document.addEventListener('visibilitychange',visibility);
+resize();playClip('street',0,true);draw(turn);raf=requestAnimationFrame(frame);
+return ()=>{
+ closed=true;observer.disconnect();cancelAnimationFrame(raf);
+ for(const source of sources)source.stop();
+ document.removeEventListener('keydown',key);document.removeEventListener('visibilitychange',visibility);
+};
+}
