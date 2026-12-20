@@ -28,3 +28,20 @@
 @container (max-width:640px){#memory{font-size:3.86cqw;top:31%}}
 @media (prefers-reduced-motion:reduce){#stage * ,#stage *:before{animation:none!important;transition:none!important}}
 .mn-audio{position:absolute;right:2%;top:2%;z-index:20;color:var(--cream);font:clamp(12px,1.3cqw,20px) var(--display);background:#0009;border:0;min-height:44px;padding:0 12px;cursor:pointer}
+/* River light. */
+#line{background:linear-gradient(0deg,#181221f5,#201925cf 16%,#261d2a73 28%,transparent 44%);text-shadow:0 .14cqw .6cqw #1d1521}
+#line header{top:67%;left:0;width:100%;display:flex;align-items:center;justify-content:center;gap:1.6cqw;font:1.36cqw 'Dela Gothic One';letter-spacing:.24em;color:#ffddcd}
+#line header:before,#line header:after{content:'';width:14cqw;height:1px;background:linear-gradient(90deg,transparent,#ffe0c9)}#line header:after{transform:rotate(180deg)}
+#line article{width:85%;left:7.5%;top:75%;text-align:center;text-wrap:balance;font:italic 500 2.32cqw/1.4 Lora}
+#line footer{left:49.52%;bottom:3.2%;width:.96cqw;height:.96cqw;transform:rotate(45deg);clip-path:polygon(0 64%,64% 64%,64% 0,100% 0,100% 100%,0 100%);color:#ffddcd}
+#line{position:absolute;inset:0;pointer-events:none;z-index:6;color:#fff4df;opacity:var(--mist)}
+#line header,#line article,#line footer{position:absolute;margin:0}
+#line header{text-transform:uppercase;opacity:var(--name)}
+#line header:before{transform-origin:right;transform:scaleX(var(--stroke))}
+#stage #line header:after{transform-origin:left;transform:scaleX(var(--stroke));background:linear-gradient(90deg,#ffe0c9,transparent)}
+#line footer{background:currentColor;opacity:var(--arrow);translate:0 var(--bob)}
+#line article{text-align:center;white-space:normal}
+#stage[data-shot=friend] #advance svg{display:none}
+#stage #replay{animation:none}
+#stage[data-shot=finder] #sound{background:#12101799;border-radius:50%;right:7.8cqw;top:6.7cqw}
+#stage[data-shot=friend] #sound,#stage[data-shot=friend] #replay{color:#fff3dc}

@@ -41,6 +41,7 @@ export function mount(root, {go}) {
   <button type="button" id="advance" aria-label="Дальше" hidden><svg viewBox="0 0 32 30" aria-hidden="true"><path fill="currentColor" d="m4 5 11 8-11 8 4-8zM15 5l11 8-11 8 4-8z"/></svg></button>
   <button id="sound" type="button" aria-pressed="false" aria-label="Включить звук" title="Включить звук (M)"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 11h4l6-5v16l-6-5H4z"/><path class="on" d="M18 10.5q3 3.5 0 7M21 7q6.4 7 0 14"/><path class="off" d="m18.5 11 6 6m0-6-6 6"/></svg><span>Без звука</span></button>
   <button id="replay" type="button" aria-label="В меню" title="В меню (R)" hidden><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M6 12a8.6 8.6 0 1 1 1.4 7.7M5 5.5V12h6.5"/></svg></button>
+  <section id="line" hidden><header><span>Подруга</span></header><article>(Name), ну сколько уж можно возиться, я так буду не на русалку похожа, а на распухший в воде труп!</article><footer></footer></section>
   </main></div>`;
 const $=id=>root.querySelector('#'+id),stage=$('stage');
 const advance=$('advance'),replay=$('replay'),sound=$('sound'),memory=$('memory');
@@ -296,6 +297,32 @@ function soundState(){
  sound.setAttribute('aria-pressed',String(enabled));
  sound.title=enabled?'Выключить звук':'Включить звук';sound.setAttribute('aria-label',sound.title);
 }
+function renderLine(now){
+ if(scene===2)return;
+ const elapsed=now-turn;
+
+ const t=reduced.matches?30:elapsed-5.9;
+ if(t<0)return;
+ line.hidden=false;
+ const time=skipped?Math.max(t,finish+.5):t;
+ const v=(key,n)=>line.style.setProperty('--'+key,n);
+ v('mist',ramp(0,1.42,time));v('name',ramp(.42,1.52,time));v('stroke',ramp(.65,1.93,time));
+ const count=times.filter(a=>a<=time).length;
+ if(count!==visible){
+  front.data=copy.slice(0,count);rest.textContent=copy.slice(count);visible=count;
+ }
+ const done=time>=finish;
+ v('arrow',ramp(finish,finish+.47,time));v('bob',(reduced.matches?0:.19*sin((t-finish)*2.65))+'cqw');
+ stage.dataset.phase=done?'complete':count?'typing':'intro';
+ replay.hidden=!done;
+ advance.setAttribute('aria-label',done?'Вернуться в меню':'Показать реплику целиком');
+}
+const line=$('line'),article=line.querySelector('article'),copy=article.textContent;
+const front=document.createTextNode(''),rest=document.createElement('span');rest.style.visibility='hidden';
+article.setAttribute('aria-label',copy);article.replaceChildren(front,rest);
+let skipped=false,visible=-1,delay=1.6;
+const times=Array.from(copy,ch=>{const at=delay;delay+=ch===','?.32:ch===' '?.022:.052;return at});
+const finish=delay+.28;
 function draw(now){
  const age=reduced.matches?12:now-turn,t=reduced.matches?8:now-entry;
  if(step<4)roomFrame(now);
@@ -305,10 +332,15 @@ function draw(now){
  volume('street',(1-outside)*(.35+.65*ramp(0,2.2,now-playedAt))*(1-.33*(1-ramp(300,820,pose(now)[2]))));
  volume('garden',outside*(step===4?.59:step===5?.59-.31*ramp(1,6.6,age):ambienceVolume));
  const end=lengths[step];advance.disabled=age<end;advance.style.opacity=ramp(end-.35,end+.45,age);
- if(step===8&&age>=end)replay.hidden=false;
+ if(step===8&&age>=end)renderLine(now);
 }
 function next(){
- if(advance.disabled||step===8||closed)return;
+ if(advance.disabled||closed)return;
+ if(step===8){
+  if(stage.dataset.phase==='complete')go('splash');
+  else {skipped=true;draw(sec())}
+  return;
+ }
  const now=sec();turn=now;step++;stage.dataset.shot=order[step];
  if(step<4){origin=pose(now);pullFrom=rack(now);current++;startedAt=now;memory.hidden=step!==3}
  if(step===4){entry=now;stage.classList.add('outdoors');playClip('garden',0,true)}
@@ -316,7 +348,7 @@ function next(){
  if(step>=6)scene=step-5;
  const cue=[null,'pack','zip','leave',null,null,'taps','motor'][step];
  if(cue)playClip(cue,reduced.matches?0:([0,.68,3.04,.42][step]||0));
- advance.hidden=step===8;advance.setAttribute('aria-label',hints[step]||'Конец демо');draw(now);
+ advance.hidden=false;advance.setAttribute('aria-label',hints[step]||'Конец демо');draw(now);
 }
 function frame(stamp){
  if(closed)return;
