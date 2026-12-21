@@ -19,13 +19,13 @@ export function toggle() {
 }
 export function prepare() {
   if (loading) return loading;
-  const images = 'bank bankSoft bough bough2 dim dots girl girlSoft grove haze lost mist nearTime rays room softRoom softTime time camera printWide parkSoft'.split(' ').map(async name => {
+  const images = 'bank bankSoft bough bough2 dim dots girl girlSoft grove haze lost mist nearTime rays room softRoom softTime time camera printWide parkSoft seated selfie'.split(' ').map(async name => {
     const img = new Image();
     img.src = `assets/prologue/${name}.webp`;
     await img.decode();
     tex[name] = img;
   });
-  const audio = 'street pack zip leave garden taps motor motorShort release0 release1 release2'.split(' ').map(async name => {
+  const audio = 'street pack zip leave garden taps motor motorShort release0 release1 release2 sigh wind laugh bag'.split(' ').map(async name => {
     const response = await fetch(`assets/prologue/${name}.mp3`);
     if (!response.ok) throw Error(name);
     buffers[name] = await response.arrayBuffer();
@@ -36,7 +36,7 @@ export function prepare() {
 }
 export function mount(root, {go}) {
   root.innerHTML = `<div class="prologue"><main id="stage" data-shot="room">
-    <canvas id="view" aria-hidden="true"></canvas><div class="shade"></div>
+    <canvas id="view" aria-hidden="true"></canvas><div class="shade"></div><div id="story"><section aria-hidden=true><article><header>16:42<svg style='width:3.6cqw' viewBox='0 0 54 24'><path d='M1 17v-2m4 2v-5m4 5V9m4 8V6' stroke-width='2.8'/><path d='M17 10q6-6 12 0m-10 3q4-4 8 0m-5 3h2'/><rect x='33' y='7' width='18' height='10' rx='2'/><path d='M36 12h10' stroke-width='5'/></svg></header><figure><img alt='Совместное селфи на скамейке' src='assets/prologue/selfie.webp'><div class=bar></div><div class=profile><div class=avatar></div><b>Ваша история</b><span>1 мин.</span>••• <svg viewBox='0 0 24 24'><path d='M5 5l14 14M5 19L19 5'/></svg></div><figcaption>#грррррр понедельник #wifesdattt</figcaption></figure><footer><div><svg viewBox='0 0 24 24'><path d='M2 12Q12 -3 22 12Q12 27 2 12Z'/><circle cx='12' cy='12' r='3'/></svg>12 просмотров</div><div><svg viewBox='0 0 24 24'><path d='M2 4L22 2 14 22 10 13Z M10 13L22 2'/></svg>Поделиться</div><div><svg viewBox='0 0 24 24'><path stroke-width='3' d='M5 12h.1M12 12h.1M19 12h.1'/></svg>Ещё</div></footer></article></section></div>
     <p id="memory" aria-live="polite" hidden><span>Раньше мне казалось,</span> <span>что счастье — это просто</span> <span>жить одним днём.</span></p>
   <button type="button" id="advance" aria-label="Дальше" hidden><svg viewBox="0 0 32 30" aria-hidden="true"><path fill="currentColor" d="m4 5 11 8-11 8 4-8zM15 5l11 8-11 8 4-8z"/></svg></button>
   <button id="sound" type="button" aria-pressed="false" aria-label="Включить звук" title="Включить звук (M)"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 11h4l6-5v16l-6-5H4z"/><path class="on" d="M18 10.5q3 3.5 0 7M21 7q6.4 7 0 14"/><path class="off" d="m18.5 11 6 6m0-6-6 6"/></svg><span>Без звука</span></button>
@@ -299,7 +299,7 @@ async function playClip(name,delay=0,loop=false){
  if(!buffer||closed||(!loop&&index!==step))return;
  const node=context.createBufferSource(), gain=context.createGain();
  node.buffer=buffer;node.loop=loop;node.connect(gain);gain.connect(master);
- levels[name]=gain.gain;gain.gain.value=loop?0:1;
+ levels[name]=gain.gain;gain.gain.value=loop?0:({wind:.52,laugh:.78,bag:.74,sigh:.85}[name]??1);
  sources.add(node);node.onended=()=>{sources.delete(node);node.disconnect();gain.disconnect()};
  node.start(context.currentTime+delay);
 }
@@ -354,11 +354,12 @@ const shootHints=['Навести на подругу','Спустить зат�
 const beats=[4.25,3.8,2.25,2,2.6,5.7,4.8];
 let previous=null;
 function shootNext(){
- if(step===15){go('splash');return}
+ if(step>=15){benchNext();return}
  previous=document.createElement('canvas');previous.width=film.width;previous.height=film.height;
  previous.getContext('2d').drawImage(film,0,0);
  turn=sec();step++;if(step===10)scene=2;stage.dataset.shot=shootNames[step-9];stage.dataset.phase='shoot';
- advance.setAttribute('aria-label',shootHints[step-9]||'Конец сцены');advance.hidden=step===15;
+ advance.setAttribute('aria-label',shootHints[step-9]||'Конец сцены');advance.hidden=false;
+ if(step===15){advance.setAttribute('aria-label','Открыть историю');playClip('sigh',reduced.matches?0:3.1)}
  if(step===10)playClip('motorShort');
  if(step>=11&&step<=13)playClip('release'+(step-11));
  shootFrame(turn);
@@ -434,9 +435,39 @@ function shootFrame(now){
  }
  volume('garden',.16+.2*(step===15?ramp(0,4.8,age):0));
  advance.disabled=age<beats[beat];advance.style.opacity=ramp(beats[beat]-.3,beats[beat]+.33,age);
- if(!advance.disabled){previous=null;if(step===15)replay.hidden=false}
+ if(step===15&&reduced.matches)advance.disabled=now-turn<1.4;
+ if(!advance.disabled)previous=null;
+}
+function seat(t,u){const w=2270-745*u,z=film.width/w,x=1165+180*u+5*sin(.37*t),y=777-116*u+4*cos(.44*t);ctx.setTransform(z,0,0,z,film.width/2-z*x,film.height/2-z*y);ctx.drawImage(tex.seated,0,0);ctx.globalCompositeOperation='screen';glow(474,555,985,'255,201,146',.23+.055*sin(t*.71));glow(1532,350,525,'255,211,167',.10+.035*cos(t*.62));for(let i=1;i<44;i++){const m=sin(i*4.77+t*.7);if(m>0)glow(105+i*547%1792+28*sin(t*.36+i),156+i*131%1202+18*cos(i+t*.42),2+i%4,'255,234,180',.58*m*m)}ctx.globalCompositeOperation='source-over'}
+function lcd(k,t){ctx.setTransform(film.width/1600,0,0,film.height/900,0,0);ctx.fillStyle='#111117';ctx.fillRect(0,0,1600,900);photograph(k,246,74,1104,736);ctx.lineWidth=1.5;ctx.strokeStyle='#e6d9bb60';ctx.strokeRect(246,74,1104,736);ctx.fillStyle='#eee8db';ctx.font='27px monospace';ctx.fillText('▶ 100-000'+(k+1),246,52);ctx.fillText((k+1)+' / 3',1269,52);ctx.fillText('1/250    F2.8    ISO 100',246,854);ctx.fillText('01.06',1269,854);ctx.fillStyle='#f6ede0';ctx.font='bold 22px Georgia';ctx.fillText('SONY',765,855);for(let i=0;i<3;i++){let y=291+i*114;photograph(i,1394,y,135,90);ctx.lineWidth=k===i?4:1;ctx.strokeStyle=k===i?'#f4af79':'#ddd6';ctx.strokeRect(1394,y,135,90)}glow(270,115,525,'255,222,191',.065+.02*sin(t*.7))}
+function blend(a,fn){ctx.save();ctx.globalAlpha=a;fn();ctx.restore()}
+function benchFrame(now){
+ const index=step-16,age=now-turn,t=reduced.matches?0:now-entry,u=reduced.matches?9:age;
+ screen();
+ if(!index)park(t,.74,0);
+ if(index===1){const mix=ramp(1.05,3.35,u);if(mix<1)park(t,.74,0);if(mix)blend(mix,()=>seat(t,ramp(1.8,6.45,u)));ctx.setTransform(film.width/1600,0,0,film.height/900,0,0);ctx.fillStyle=`rgba(255,215,164,${.21*Math.sin(mix*Math.PI)})`;ctx.fillRect(0,0,1600,900)}
+ if(index===2){let mix=ramp(.72,2.24,u);if(mix<1)seat(t,1);if(mix)blend(mix,()=>lcd(0,t))}
+ if(index===3||index===4){lcd(index-2,t);ctx.fillStyle=`rgba(12,9,20,${.65*(1-ramp(0,.23,u))})`;ctx.fillRect(0,0,1600,900)}
+ if(index===5){let mix=ramp(0,1.85,u);if(mix<1)lcd(2,t);blend(mix,()=>seat(t,.36*(1-ramp(0,4.2,u))))}
+ const duration=(reduced.matches?[.25,1.25,.8,.25,.25,.4]:[1.85,6.45,2.45,.42,.42,4.2])[index];
+ volume('garden',.33);
+ advance.disabled=age<duration;advance.style.opacity=ramp(duration-.2,duration+.2,age);
+ if(index===5&&!advance.disabled)replay.hidden=false;
+}
+function benchNext(){
+ if(step===21){go('splash');return}
+ step++;const index=step-16;turn=sec();
+ stage.dataset.shot=['story','seated','photo1','photo2','photo3','return'][index];
+ $('story').classList.toggle('up',index===0);
+ $('story').querySelector('section').setAttribute('aria-hidden',String(index!==0));
+ advance.setAttribute('aria-label',['Опустить телефон','Посмотреть снимки','Следующий снимок','Следующий снимок','Вернуться к скамейке','В меню'][index]);
+ advance.hidden=index===5;
+ if(index===1){playClip('wind');playClip('laugh')}
+ if(index===2)playClip('bag');
+ benchFrame(turn);
 }
 function draw(now){
+ if(step>=16){benchFrame(now);return}
  if(step>8){shootFrame(now);return}
  const age=reduced.matches?12:now-turn,t=reduced.matches?8:now-entry;
  if(step<4)roomFrame(now);

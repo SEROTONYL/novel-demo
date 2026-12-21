@@ -1,8 +1,8 @@
 import { consentValid, resetConsent } from './storage.js';
 import { createScreens } from './screens.js';
 import * as disclaimer from './screens/disclaimer.js';
-import * as splash from './screens/splash.js?v=shoot11';
-import * as prologue from './screens/prologue.js?v=shoot11';
+import * as splash from './screens/splash.js?v=bench11';
+import * as prologue from './screens/prologue.js?v=bench11';
 
 async function loadJson(path) {
   const res = await fetch(path);
