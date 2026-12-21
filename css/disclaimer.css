@@ -182,7 +182,10 @@
   white-space: nowrap;
   border-bottom: 1px solid var(--accent);
 }
-.dc-phone:hover, .dc-phone:focus-visible { background: var(--accent); color: #000; outline: none; }
+@media (hover: hover) {
+  .dc-phone:hover { background: var(--accent); color: #000; }
+}
+.dc-phone:focus-visible { background: var(--accent); color: #000; outline: none; }
 
 .dc-note { opacity: .7; font-size: .92em; }
 
